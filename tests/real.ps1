@@ -24,7 +24,7 @@ foreach ($case in @(('noisy.mp4', 8), ('noisy.mp4', 3), ('silent.mov', 2), ('tur
     $clock = [Diagnostics.Stopwatch]::StartNew()
     $r = Invoke-Vise $limit $file
     $took = $clock.Elapsed.TotalSeconds
-    if ($r.Code) { "FAILED $($case[0]): $($r.Text)"; $bad++; continue }
+    if ($r.Code -or !$r.Text) { "FAILED $($case[0]): $($r.Text)"; $bad++; continue }
     $size = (Get-Item -LiteralPath $r.Text).Length
     $a = Get-Info $file; $b = Get-Info $r.Text
     $p = $b.streams | Where-Object codec_type -eq video

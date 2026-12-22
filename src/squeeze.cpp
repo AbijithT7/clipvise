@@ -182,8 +182,12 @@ Result squeeze(const Clip& clip, uint64_t limit, const std::atomic<bool>& stop, 
             started = true;
             const auto work = ready.TranscodeAsync();
             work.Progress([&progress, attempt](const auto&, double percent) { progress(percent / 100, attempt); });
-            while (work.wait_for(std::chrono::milliseconds(100)) == AsyncStatus::Started)
-                if (stop) work.Cancel();
+            // Windows takes one listener only, so this waits for an event of its own
+            const winrt::handle finished{CreateEventW(nullptr, TRUE, FALSE, nullptr)};
+            winrt::check_bool(static_cast<bool>(finished));
+            work.Completed([event = finished.get()](const auto&, AsyncStatus) { SetEvent(event); });
+            for (bool told = false; WaitForSingleObject(finished.get(), 100) == WAIT_TIMEOUT;)
+                if (stop && !told) { told = true; work.Cancel(); }
             if (stop) throw Failure{Trouble::Cancelled};
             work.GetResults();
 
