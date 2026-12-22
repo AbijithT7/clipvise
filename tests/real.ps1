@@ -25,7 +25,6 @@ $bad = 0
 foreach ($name in 'flat', 'turned', 'turned back', 'upside down') {
     Start-Process $Exe "--info `"$v\$name.mp4`"" -Wait -RedirectStandardOutput "$dir\info.txt"
     "$name info: $((Get-Content "$dir\info.txt") -join ' | ')"
-    Start-Process $Exe "--picture `"info-$($name -replace ' ', '-').png`" work `"$v\$name.mp4`"" -Wait
 }
 function Get-Info($file) { ffprobe -v error -show_streams -show_format -of json $file | ConvertFrom-Json }
 function Invoke-Vise($limit, $file) {

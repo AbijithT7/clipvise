@@ -113,6 +113,17 @@ fs::path freeName(const fs::path& source, uint64_t limit) {
 }
 
 // Whatever happens, no half video stays behind
+bool isUpright(const std::wstring& path) {
+    com_ptr<IMFSourceReader> reader;
+    com_ptr<IMFMediaType> type;
+    winrt::check_hresult(MFCreateSourceReaderFromURL(path.c_str(), nullptr, reader.put()));
+    winrt::check_hresult(reader->GetNativeMediaType(video, 0, type.put()));
+    UINT32 width = 0, height = 0;
+    MFGetAttributeSize(type.get(), MF_MT_FRAME_SIZE, &width, &height);
+    const unsigned turn = MFGetAttributeUINT32(type.get(), MF_MT_VIDEO_ROTATION, 0);
+    return turn == 90 || turn == 270 ? width > height : height > width;
+}
+
 struct Leftover {
     std::wstring path;
     ~Leftover() { if (!path.empty()) DeleteFileW(path.c_str()); }
@@ -142,13 +153,9 @@ Clip open(const std::wstring& given) {
     MFGetAttributeSize(type.get(), MF_MT_FRAME_SIZE, &width, &height);
     if (SUCCEEDED(MFGetAttributeRatio(type.get(), MF_MT_FRAME_RATE, &rate, &per)) && rate && per) clip.source.fps = static_cast<double>(rate) / per;
     const unsigned turn = MFGetAttributeUINT32(type.get(), MF_MT_VIDEO_ROTATION, 0);
-    com_ptr<IMFMediaType> current;
-    reader->GetCurrentMediaType(video, current.put());
-    UINT32 cw = 0, ch = 0;
-    if (current) MFGetAttributeSize(current.get(), MF_MT_FRAME_SIZE, &cw, &ch);
-    clip.facts = L"stored " + std::to_wstring(width) + L"x" + std::to_wstring(height) + L", turn " + std::to_wstring(turn) + L", current " + std::to_wstring(cw) + L"x" + std::to_wstring(ch)
-               + L", turn " + std::to_wstring(current ? MFGetAttributeUINT32(current.get(), MF_MT_VIDEO_ROTATION, 0) : 999) + L", rate " + std::to_wstring(clip.source.fps);
-    if (turn == 90 || turn == 270) std::swap(width, height);
+    clip.facts = L"stored " + std::to_wstring(width) + L"x" + std::to_wstring(height) + L", turned by " + std::to_wstring(turn);
+    clip.lying = turn == 90 || turn == 270;
+    if (clip.lying) std::swap(width, height);
     clip.source.width = width;
     clip.source.height = height;
     PROPVARIANT length{};
@@ -172,7 +179,7 @@ Result squeeze(const Clip& clip, uint64_t limit, const std::atomic<bool>& stop, 
     const fs::path source = clip.path;
     Leftover temp{(source.parent_path() / (source.stem().wstring() + L".clipvise-" + std::to_wstring(GetCurrentProcessId()) + L".tmp")).wstring()};
     double less = 1;
-    bool started = false;
+    bool started = false, across = clip.lying, turnedOnce = false;
     try {
         const StorageFile from = StorageFile::GetFileFromPathAsync(clip.path).get();
         for (int attempt = 1; attempt <= 5; attempt++) {
@@ -185,8 +192,9 @@ Result squeeze(const Clip& clip, uint64_t limit, const std::atomic<bool>& stop, 
 
             MediaEncodingProfile profile = MediaEncodingProfile::CreateMp4(VideoEncodingQuality::HD720p);
             const auto v = profile.Video();
-            v.Width(p.width);
-            v.Height(p.height);
+            // For a video that lies on its side, Windows wants the size as it lies, and turns it upright itself
+            v.Width(across ? p.height : p.width);
+            v.Height(across ? p.width : p.height);
             v.Bitrate(p.video);
             v.FrameRate().Numerator(static_cast<uint32_t>(std::lround(p.fps * 1000)));
             v.FrameRate().Denominator(1000);
@@ -219,6 +227,12 @@ Result squeeze(const Clip& clip, uint64_t limit, const std::atomic<bool>& stop, 
 
             const uint64_t bytes = fs::file_size(temp.path);
             if (!bytes) throw Failure{Trouble::Other};
+            if (clip.lying && p.width != p.height && !turnedOnce && isUpright(temp.path) != (p.height > p.width)) {
+                // That is nowhere written down, so another Windows may see it the other way
+                across = !across;
+                turnedOnce = true;
+                continue;
+            }
             if (bytes <= limit) {
                 const fs::path name = freeName(source, limit);
                 // Without the flag to replace: a file that appeared meanwhile is not ours

@@ -17,6 +17,7 @@ struct Clip {
     Source source;  // the size as it is seen, so a video filmed upright is upright
     std::vector<uint32_t> frame;  // one picture of it, made small
     unsigned frameWidth = 0, frameHeight = 0;
+    bool lying = false;   // the camera was turned by a quarter, so the pictures lie on their side in the file
     std::wstring facts;  // what Windows says about the file, for --info
 };
 

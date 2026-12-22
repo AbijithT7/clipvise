@@ -2,9 +2,12 @@
 
 **"Your files are too powerful."** Drop the video into the vise, and it comes out just under the limit of Discord, Gmail or GitHub.
 
+![A video of a sunset, squeezed between the jaws of a vise](docs/window.png)
+
 - Choose 10, 25, 50, 100 or 500 MB. It works out size, frame rate and quality from the length, and if the result is still too large, it tries again until it fits
 - One small file for Windows 10 and 11. No installer, no ffmpeg, no account, no watermark
 - Your video never leaves the computer, and the original stays as it is
+- Videos from phones, held any way, come out upright
 - When it is done: **Copy the video**, then Ctrl+V in the chat
 
 [**Download clipvise.exe**](https://github.com/z00mggwp/clipvise/releases/latest)
@@ -29,6 +32,6 @@ prints the name of the new file. The exit code is 0 if it worked and 1 if not. A
 
 ## Build
 
-Visual Studio 2022 with C++, then `cmake -B build -A x64` and `cmake --build build --config Release`. `tests\real.ps1` shrinks real videos and compares them with the original; it needs ffmpeg.
+Visual Studio 2022 with C++, then `cmake -B build -A x64` and `cmake --build build --config Release`. `clipvise --info file` prints what Windows knows about a video, which helps in bug reports. `tests\real.ps1` shrinks real videos and compares them with the original; it needs ffmpeg.
 
 MIT License

@@ -8,7 +8,11 @@ permissions:
   contents: read
 jobs:
   build:
-    runs-on: windows-2022
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
@@ -23,7 +27,7 @@ jobs:
           }
       - uses: actions/upload-artifact@v4
         with:
-          name: clipvise
+          name: clipvise-${{ matrix.os }}
           path: |
             build/Release/clipvise.exe
             *.png
@@ -54,10 +58,8 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: real-picture
-          path: |
-            phone-picture.png
-            info-*.png
+          name: real-picture-${{ matrix.os }}
+          path: phone-picture.png
           if-no-files-found: ignore
   release:
     if: startsWith(github.ref, 'refs/tags/v')
@@ -69,7 +71,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          name: clipvise
+          name: clipvise-windows-2022
           path: out
       - env:
           GH_TOKEN: ${{ github.token }}
