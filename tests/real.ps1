@@ -22,6 +22,11 @@ foreach ($turn in @(('turned', @(0, 1, 0, -1, 0, 0, 1080, 0)), ('turned back', @
 ffmpeg @ff -f lavfi -i 'testsrc2=s=720x1280:r=24' @loud -t 9 @x264 -b:v 10M -c:a libmp3lame "$v\upright.mkv"
 Set-Content "$v\no video.mp4" 'this is a text'
 $bad = 0
+foreach ($name in 'flat', 'turned', 'turned back', 'upside down') {
+    Start-Process $Exe "--info `"$v\$name.mp4`"" -Wait -RedirectStandardOutput "$dir\info.txt"
+    "$name info: $((Get-Content "$dir\info.txt") -join ' | ')"
+    Start-Process $Exe "--picture `"info-$($name -replace ' ', '-').png`" work `"$v\$name.mp4`"" -Wait
+}
 function Get-Info($file) { ffprobe -v error -show_streams -show_format -of json $file | ConvertFrom-Json }
 function Invoke-Vise($limit, $file) {
     $p = Start-Process $Exe "--limit $limit `"$file`"" -Wait -PassThru -RedirectStandardOutput "$dir\out.txt"

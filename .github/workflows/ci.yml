@@ -55,7 +55,9 @@ jobs:
         if: always()
         with:
           name: real-picture
-          path: phone-picture.png
+          path: |
+            phone-picture.png
+            info-*.png
           if-no-files-found: ignore
   release:
     if: startsWith(github.ref, 'refs/tags/v')

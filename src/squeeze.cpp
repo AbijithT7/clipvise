@@ -142,6 +142,12 @@ Clip open(const std::wstring& given) {
     MFGetAttributeSize(type.get(), MF_MT_FRAME_SIZE, &width, &height);
     if (SUCCEEDED(MFGetAttributeRatio(type.get(), MF_MT_FRAME_RATE, &rate, &per)) && rate && per) clip.source.fps = static_cast<double>(rate) / per;
     const unsigned turn = MFGetAttributeUINT32(type.get(), MF_MT_VIDEO_ROTATION, 0);
+    com_ptr<IMFMediaType> current;
+    reader->GetCurrentMediaType(video, current.put());
+    UINT32 cw = 0, ch = 0;
+    if (current) MFGetAttributeSize(current.get(), MF_MT_FRAME_SIZE, &cw, &ch);
+    clip.facts = L"stored " + std::to_wstring(width) + L"x" + std::to_wstring(height) + L", turn " + std::to_wstring(turn) + L", current " + std::to_wstring(cw) + L"x" + std::to_wstring(ch)
+               + L", turn " + std::to_wstring(current ? MFGetAttributeUINT32(current.get(), MF_MT_VIDEO_ROTATION, 0) : 999) + L", rate " + std::to_wstring(clip.source.fps);
     if (turn == 90 || turn == 270) std::swap(width, height);
     clip.source.width = width;
     clip.source.height = height;

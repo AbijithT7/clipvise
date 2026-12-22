@@ -677,6 +677,18 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         const double mb = _wtof(args[2]);
         if (mb >= 0.1 && mb <= 100'000) return commandLine(mb, args[3]);
     }
+    if (first == L"--info" && count == 3) {
+        std::wstring facts;
+        std::thread([&] {
+            try {
+                const Clip c = open(args[2]);
+                facts = c.facts + L"\nseen " + std::to_wstring(c.source.width) + L"x" + std::to_wstring(c.source.height) + L", picture " + std::to_wstring(c.frameWidth) + L"x" + std::to_wstring(c.frameHeight)
+                      + L", " + std::to_wstring(c.source.fps) + L" a second, " + timeText(c.source.seconds) + (c.source.sound ? L", with sound" : L", no sound");
+            } catch (const Failure&) {}
+        }).join();
+        print(facts.empty() ? L"not a video" : facts);
+        return facts.empty();
+    }
     try {
         if (first == L"--picture" && count > 4) {
             check(CoInitializeEx(nullptr, COINIT_MULTITHREADED));
