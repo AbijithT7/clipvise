@@ -1,0 +1,77 @@
+name: CI
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: cmake -B build -A x64
+      - run: cmake --build build --config Release --parallel
+      - run: build\Release\tests.exe
+      - name: Pictures
+        run: |
+          foreach ($what in 'empty', 'work', 'done', 'dark', 'long', 'tr') {
+            $p = Start-Process build\Release\clipvise.exe '--picture', "$what.png", $what -Wait -PassThru
+            if ($p.ExitCode -or (Get-Item "$what.png").Length -lt 9000) { throw "picture $what" }
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: clipvise
+          path: |
+            build/Release/clipvise.exe
+            *.png
+      - run: choco install ffmpeg -y --no-progress | Select-Object -Last 3
+      - name: Real videos
+        run: tests\real.ps1
+      - name: The window
+        run: |
+          $exe = 'build\Release\clipvise.exe'
+          $p = Start-Process $exe '--picture', 'phone-picture.png', 'work', '"real\with space ğ\turned.mp4"' -Wait -PassThru
+          if ($p.ExitCode) { throw 'picture of a real video' }
+          Copy-Item 'real\with space ğ\noisy.mp4' real\one.mp4
+          $p = Start-Process $exe 'real\one.mp4' -PassThru
+          $seen = foreach ($i in 1..240) { Start-Sleep -Milliseconds 500; $p.Refresh(); $p.MainWindowTitle; if ($p.HasExited -or $p.MainWindowTitle -match 'MB') { break } }
+          $seen | Select-Object -Unique
+          if ($p.MainWindowTitle -notmatch 'MB.+MB') { throw 'not finished' }
+          "memory: $([int]($p.PrivateMemorySize64 / 1MB)) MB"
+          [void]$p.CloseMainWindow()
+          if (-not $p.WaitForExit(5000)) { throw 'it does not close' }
+          # Closed in the middle of the work, nothing half stays behind
+          Remove-Item 'real\one (*'
+          $p = Start-Process $exe 'real\one.mp4' -PassThru
+          foreach ($i in 1..60) { Start-Sleep -Milliseconds 300; $p.Refresh(); if ($p.MainWindowTitle -match '%') { break } }
+          [void]$p.CloseMainWindow()
+          if (-not $p.WaitForExit(15000)) { throw 'it does not close while it works' }
+          Get-ChildItem real\one* | Select-Object -ExpandProperty Name
+          if (@(Get-ChildItem real\one*).Count -ne 1) { throw 'something is left' }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: real-picture
+          path: phone-picture.png
+          if-no-files-found: ignore
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: clipvise
+          path: out
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd "$(dirname "$(find out -name clipvise.exe)")"
+          sha256sum clipvise.exe > SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --generate-notes clipvise.exe SHA256SUMS

@@ -1,0 +1,22 @@
+#include <windows.h>
+#include "resource.h"
+
+IDI_APP ICON "clipvise.ico"
+CREATEPROCESS_MANIFEST_RESOURCE_ID RT_MANIFEST "clipvise.manifest"
+
+VS_VERSION_INFO VERSIONINFO
+FILEVERSION 0,1,0,0
+PRODUCTVERSION 0,1,0,0
+FILEOS VOS_NT_WINDOWS32
+FILETYPE VFT_APP
+{
+    BLOCK "StringFileInfo" {
+        BLOCK "040904b0" {
+            VALUE "FileDescription", "clipvise"
+            VALUE "ProductName", "clipvise"
+            VALUE "FileVersion", "0.1.0"
+            VALUE "LegalCopyright", "MIT License"
+        }
+    }
+    BLOCK "VarFileInfo" { VALUE "Translation", 0x409, 1200 }
+}
