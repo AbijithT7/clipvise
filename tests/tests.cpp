@@ -12,7 +12,8 @@ static void ok(bool good, const std::string& what) {
     checks++;
     if (!good) { failed++; std::printf("FAILED: %s\n", what.c_str()); }
 }
-static void same(const std::wstring& wanted, const std::wstring& got) { ok(wanted == got, "wanted " + std::string(wanted.begin(), wanted.end()) + ", got " + std::string(got.begin(), got.end())); }
+static std::string narrow(const std::wstring& s) { std::string out; for (wchar_t c : s) out += static_cast<char>(c); return out; }
+static void same(const std::wstring& wanted, const std::wstring& got) { ok(wanted == got, "wanted " + narrow(wanted) + ", got " + narrow(got)); }
 
 int main() {
     const Source phone{60, 1920, 1080, 30, true, 130 * MB};
