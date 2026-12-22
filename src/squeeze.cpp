@@ -86,6 +86,25 @@ void readFrame(IMFSourceReader* reader, Clip& clip, unsigned turn) {
     buffer->Unlock();
 }
 
+// Some files say something wrong about it, and phones change it while they film. So look at the times of the first pictures
+void measureRate(IMFSourceReader* reader, Source& source) {
+    LONGLONG first = INT64_MAX, last = INT64_MIN;
+    int count = 0;
+    for (int i = 0; i < 400 && count < 120; i++) {
+        DWORD flags = 0;
+        LONGLONG at = 0;
+        com_ptr<IMFSample> sample;
+        if (FAILED(reader->ReadSample(video, 0, nullptr, &flags, &at, sample.put())) || flags & MF_SOURCE_READERF_ENDOFSTREAM) break;
+        if (!sample) continue;
+        first = std::min(first, at);
+        last = std::max(last, at);
+        count++;
+    }
+    if (count < 10 || last <= first) return;
+    const double seen = (count - 1) * 1e7 / static_cast<double>(last - first);
+    if (seen >= 1 && seen <= 1000 && std::abs(seen / source.fps - 1) > 0.05) source.fps = seen;
+}
+
 fs::path freeName(const fs::path& source, uint64_t limit) {
     const std::wstring base = source.stem().wstring() + L" (" + sizeText(limit, false) + L")";
     fs::path p = source.parent_path() / (base + L".mp4");
@@ -129,6 +148,7 @@ Clip open(const std::wstring& given) {
     PROPVARIANT length{};
     if (SUCCEEDED(reader->GetPresentationAttribute(static_cast<DWORD>(MF_SOURCE_READER_MEDIASOURCE), MF_PD_DURATION, &length))) clip.source.seconds = static_cast<double>(length.uhVal.QuadPart) / 1e7;
     if (!width || !height || clip.source.seconds <= 0) throw Failure{Trouble::NoVideo};
+    measureRate(reader.get(), clip.source);
     try {
         readFrame(reader.get(), clip, turn);
     } catch (const winrt::hresult_error& e) {

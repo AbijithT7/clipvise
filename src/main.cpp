@@ -124,6 +124,7 @@ struct View {
     bool dark = false, turkish = false, copied = false;
     unsigned mb = 10;
     int focus = None, attempt = 1;
+    uint64_t limit = 0;  // the one of the command line
     double part = 0;
     std::wstring name;
     Clip clip;
@@ -135,14 +136,16 @@ struct View {
     const wchar_t* say(const wchar_t* english, const wchar_t* other) const { return turkish ? other : english; }
     bool busy() const { return state == State::Opening || state == State::Working; }
 
+    std::wstring room() const { return sizeText(limit ? limit : mb * MB, turkish); }
+
     std::wstring reason() const {
         switch (failure.what) {
             case Trouble::CannotOpen: return say(L"Windows cannot open this file as a video. MP4, MOV, MKV and WMV usually work.", L"Windows bu dosyayı video olarak açamadı. MP4, MOV, MKV ve WMV genellikle çalışır.");
             case Trouble::NoCodec: return say(L"Windows cannot read this kind of video yet. For clips from newer phones, install the HEVC Video Extensions from the Microsoft Store.", L"Windows bu video türünü henüz okuyamıyor. Yeni telefonların videoları için Microsoft Store'dan HEVC Video Uzantıları'nı kur.");
             case Trouble::NoVideo: return say(L"There is no picture in this file.", L"Bu dosyada görüntü yok.");
             case Trouble::CannotWrite: return say(L"The folder of the video cannot be written to. Copy the video somewhere else and try again.", L"Videonun klasörüne yazılamıyor. Videoyu başka bir yere kopyalayıp yeniden dene.");
-            case Trouble::TooLong: return (turkish ? L"Bu video " + timeText(clip.source.seconds) + L" uzunluğunda. " + std::to_wstring(mb) + L" MB içine en çok " + timeText(failure.longest) + L" izlenebilir biçimde sığar. Daha büyük bir sınır seç ya da videoyu kısalt."
-                                                         : L"This video is " + timeText(clip.source.seconds) + L" long. At most " + timeText(failure.longest) + L" fit into " + std::to_wstring(mb) + L" MB and can still be watched. Choose a larger limit, or cut the video.");
+            case Trouble::TooLong: return (turkish ? L"Bu video " + timeText(clip.source.seconds) + L" uzunluğunda. " + room() + L" içine en çok " + timeText(failure.longest) + L" izlenebilir biçimde sığar. Daha büyük bir sınır seç ya da videoyu kısalt."
+                                                         : L"This video is " + timeText(clip.source.seconds) + L" long. At most " + timeText(failure.longest) + L" fit into " + room() + L" and can still be watched. Choose a larger limit, or cut the video.");
             case Trouble::StillTooLarge: return say(L"Five tries, and it is still too large. Choose a larger limit.", L"Beş denemeden sonra hâlâ çok büyük. Daha büyük bir sınır seç.");
             default: {
                 wchar_t code[32];
@@ -645,10 +648,10 @@ int commandLine(double mb, const wchar_t* path) {
     int code = 0;
     std::thread([&] {
         try {
-            v.mb = static_cast<unsigned>(mb);
+            v.limit = static_cast<uint64_t>(mb * MB);
             v.clip = open(path);
             const std::atomic<bool> stop = false;
-            v.result = squeeze(v.clip, static_cast<uint64_t>(mb * MB), stop, [](double, int) {});
+            v.result = squeeze(v.clip, v.limit, stop, [](double, int) {});
             v.state = View::State::Done;
         } catch (const Failure& f) {
             v.failure = f;
