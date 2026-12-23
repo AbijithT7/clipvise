@@ -1,1 +1,4 @@
 #define IDI_APP 1
+#define IDD_CUSTOM_LIMIT 100
+#define IDC_CUSTOM_PROMPT 101
+#define IDC_CUSTOM_VALUE 102

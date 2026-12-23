@@ -12,6 +12,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cwchar>
+#include <cwctype>
 #include <cstring>
 #include <filesystem>
 #include <memory>
@@ -50,7 +52,14 @@ DWORD setting(const wchar_t* name, DWORD otherwise) {
     RegGetValueW(HKEY_CURRENT_USER, settingsKey, name, RRF_RT_REG_DWORD, nullptr, &value, &size);
     return value;
 }
-void remember(const wchar_t* name, DWORD value) { RegSetKeyValueW(HKEY_CURRENT_USER, settingsKey, name, REG_DWORD, &value, sizeof value); }
+LSTATUS remember(const wchar_t* name, DWORD value) { return RegSetKeyValueW(HKEY_CURRENT_USER, settingsKey, name, REG_DWORD, &value, sizeof value); }
+uint64_t setting64(const wchar_t* name, uint64_t otherwise) {
+    ULONGLONG value = otherwise;
+    DWORD size = sizeof value;
+    RegGetValueW(HKEY_CURRENT_USER, settingsKey, name, RRF_RT_REG_QWORD, nullptr, &value, &size);
+    return value;
+}
+LSTATUS remember64(const wchar_t* name, uint64_t value) { return RegSetKeyValueW(HKEY_CURRENT_USER, settingsKey, name, REG_QWORD, &value, sizeof value); }
 
 void check(HRESULT hr) { if (FAILED(hr)) throw hr; }
 
@@ -116,13 +125,14 @@ public:
     }
 };
 
-enum Hit { None = -1, LimitFirst = 0, Choose = 10, Copy, Show, Cancel, Tongue };
+enum Hit { None = -1, LimitFirst = 0, Custom = 5, Choose = 10, Copy, Show, Cancel, Tongue };
 struct Button { int id; D2D1_RECT_F box; };
 
 struct View {
     enum class State { Empty, Opening, Working, Done, Failed } state = State::Empty;
-    bool dark = false, turkish = false, copied = false;
+    bool dark = false, turkish = false, copied = false, customSelected = false;
     unsigned mb = 10;
+    uint64_t customLimit = 0;
     int focus = None, attempt = 1;
     uint64_t limit = 0;  // the one of the command line
     double part = 0;
@@ -136,7 +146,8 @@ struct View {
     const wchar_t* say(const wchar_t* english, const wchar_t* other) const { return turkish ? other : english; }
     bool busy() const { return state == State::Opening || state == State::Working; }
 
-    std::wstring room() const { return sizeText(limit ? limit : mb * MB, turkish); }
+    uint64_t targetLimit() const { return limit ? limit : customSelected ? customLimit : mb * MB; }
+    std::wstring room() const { return sizeText(targetLimit(), turkish); }
 
     std::wstring reason() const {
         switch (failure.what) {
@@ -243,13 +254,26 @@ struct View {
         float y = scene + 20;
         y += p.text(to, say(L"It must stay under", L"Şunun altında kalsın"), p.body.Get(), margin, y, inner, c.muted) + 8;
         constexpr float gap = 10;
-        const float each = (inner - gap * (std::size(limits) - 1)) / std::size(limits);
+        constexpr size_t count = std::size(limits) + 1;
+        const float each = (inner - gap * static_cast<float>(count - 1)) / static_cast<float>(count);
         for (int i = 0; i < static_cast<int>(std::size(limits)); i++) {
-            const bool on = limits[i].mb == mb;
+            const bool on = !customSelected && limits[i].mb == mb;
             const float x = margin + (each + gap) * static_cast<float>(i);
             p.bar(to, x, y, each, 64, 6, on ? c.action : c.tile);
             p.text(to, std::to_wstring(limits[i].mb) + L" MB", p.tile.Get(), x, y + 9, each, on ? c.actionInk : c.ink, true);
             p.text(to, limits[i].place, p.note.Get(), x, y + 37, each, on ? c.actionInk : c.muted, true);
+            const D2D1_RECT_F r{x, y, x + each, y + 64};
+            if (focus == i) p.ring(to, {r.left - 4, r.top - 4, r.right + 4, r.bottom + 4}, 9, 2, c.ink);
+            buttons.push_back({i, r});
+        }
+        {
+            const int i = Custom;
+            const bool on = customSelected;
+            const float x = margin + (each + gap) * static_cast<float>(i);
+            p.bar(to, x, y, each, 64, 6, on ? c.action : c.tile);
+            p.text(to, say(L"Custom", L"Özel"), p.tile.Get(), x, y + 9, each, on ? c.actionInk : c.ink, true);
+            const std::wstring value = customLimit ? sizeText(customLimit, turkish) : say(L"Enter MB", L"MB gir");
+            p.text(to, value, p.note.Get(), x, y + 37, each, on ? c.actionInk : c.muted, true);
             const D2D1_RECT_F r{x, y, x + each, y + 64};
             if (focus == i) p.ring(to, {r.left - 4, r.top - 4, r.right + 4, r.bottom + 4}, 9, 2, c.ink);
             buttons.push_back({i, r});
@@ -266,6 +290,82 @@ struct View {
         buttons.push_back({Tongue, box});
     }
 };
+
+struct CustomLimitDialog {
+    bool turkish, dark;
+    uint64_t current;
+    double entered = 0;
+    HBRUSH background = nullptr;
+};
+
+INT_PTR CALLBACK customLimitDialog(HWND dialog, UINT message, WPARAM w, LPARAM l) {
+    auto* data = reinterpret_cast<CustomLimitDialog*>(GetWindowLongPtrW(dialog, DWLP_USER));
+    if (message == WM_INITDIALOG) {
+        data = reinterpret_cast<CustomLimitDialog*>(l);
+        SetWindowLongPtrW(dialog, DWLP_USER, reinterpret_cast<LONG_PTR>(data));
+        SetWindowTextW(dialog, data->turkish ? L"Özel sınır" : L"Custom limit");
+        SetDlgItemTextW(dialog, IDC_CUSTOM_PROMPT, data->turkish ? L"Maksimum boyutu MB olarak girin (0,1–100000):" : L"Enter a maximum size in MB (0.1–100000):");
+        SetDlgItemTextW(dialog, IDOK, data->turkish ? L"Tamam" : L"OK");
+        SetDlgItemTextW(dialog, IDCANCEL, data->turkish ? L"İptal" : L"Cancel");
+        if (data->current) {
+            wchar_t value[32];
+            swprintf_s(value, L"%.8g", static_cast<double>(data->current) / MB);
+            SetDlgItemTextW(dialog, IDC_CUSTOM_VALUE, value);
+        }
+        SendDlgItemMessageW(dialog, IDC_CUSTOM_VALUE, EM_SETLIMITTEXT, 127, 0);
+        if (data->dark) {
+            const BOOL on = TRUE;
+            DwmSetWindowAttribute(dialog, 20 /* DWMWA_USE_IMMERSIVE_DARK_MODE */, &on, sizeof on);
+            data->background = CreateSolidBrush(RGB(16, 22, 20));
+        }
+        SendDlgItemMessageW(dialog, IDC_CUSTOM_VALUE, EM_SETSEL, 0, -1);
+        SetFocus(GetDlgItem(dialog, IDC_CUSTOM_VALUE));
+        return FALSE;
+    }
+    if (!data) return FALSE;
+    if (message == WM_CTLCOLORDLG || message == WM_CTLCOLORSTATIC || message == WM_CTLCOLOREDIT || message == WM_CTLCOLORBTN) {
+        if (data->dark) {
+            HDC dc = reinterpret_cast<HDC>(w);
+            SetTextColor(dc, RGB(233, 242, 238));
+            SetBkColor(dc, RGB(16, 22, 20));
+            return reinterpret_cast<INT_PTR>(data->background);
+        }
+        return FALSE;
+    }
+    if (message == WM_COMMAND && LOWORD(w) == IDOK) {
+        wchar_t text[128]{};
+        GetDlgItemTextW(dialog, IDC_CUSTOM_VALUE, text, static_cast<int>(std::size(text)));
+        wchar_t* comma = std::wcschr(text, L',');
+        if (data->turkish && comma) {
+            if (std::wcschr(text, L'.') || std::wcschr(comma + 1, L',')) {
+                MessageBoxW(dialog, L"0,1 ile 100000 MB arasında bir sayı girin.", L"Geçersiz boyut", MB_ICONWARNING);
+                SetFocus(GetDlgItem(dialog, IDC_CUSTOM_VALUE));
+                return TRUE;
+            }
+            *comma = L'.';
+        }
+        wchar_t* end = nullptr;
+        const double value = std::wcstod(text, &end);
+        while (end && *end && std::iswspace(*end)) ++end;
+        if (end == text || !end || *end || !std::isfinite(value) || value < 0.1 || value > 100'000) {
+            MessageBoxW(dialog, data->turkish ? L"0,1 ile 100000 MB arasında bir sayı girin." : L"Enter a number from 0.1 to 100000 MB.", data->turkish ? L"Geçersiz boyut" : L"Invalid size", MB_ICONWARNING);
+            SetFocus(GetDlgItem(dialog, IDC_CUSTOM_VALUE));
+            return TRUE;
+        }
+        data->entered = value;
+        EndDialog(dialog, IDOK);
+        return TRUE;
+    }
+    if (message == WM_COMMAND && LOWORD(w) == IDCANCEL) {
+        EndDialog(dialog, IDCANCEL);
+        return TRUE;
+    }
+    if (message == WM_DESTROY && data->background) {
+        DeleteObject(data->background);
+        data->background = nullptr;
+    }
+    return FALSE;
+}
 
 // What is done on the other thread. A number tells late messages of an old job from those of this one.
 struct Job {
@@ -293,8 +393,13 @@ public:
         c.lpszClassName = L"clipvise";
         RegisterClassExW(&c);
         view.turkish = setting(L"turkish", PRIMARYLANGID(GetUserDefaultUILanguage()) == LANG_TURKISH) != 0;
+        view.customLimit = setting64(L"customLimit", 0);
+        if (view.customLimit < MB / 10 || view.customLimit > 100'000 * MB) view.customLimit = 0;
         const DWORD last = setting(L"limit", 10);
-        for (const auto& l : limits) if (l.mb == last) view.mb = last;
+        if (last == 0 && view.customLimit) view.customSelected = true;
+        else {
+            for (const auto& l : limits) if (l.mb == last) view.mb = last;
+        }
         const UINT dpi = GetDpiForSystem();
         CreateWindowExW(0, c.lpszClassName, L"clipvise", WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT, MulDiv(760, dpi, 96), MulDiv(690, dpi, 96), nullptr, nullptr, c.hInstance, this);
         if (!window) return 1;
@@ -360,7 +465,7 @@ private:
     }
 
     void work() {
-        begin(View::State::Working, [clip = view.clip, limit = view.mb * MB](HWND h, WPARAM n, const std::atomic<bool>& stop) {
+        begin(View::State::Working, [clip = view.clip, limit = view.targetLimit()](HWND h, WPARAM n, const std::atomic<bool>& stop) {
             auto* result = new Result(squeeze(clip, limit, stop, [h, n](double part, int attempt) { PostMessageW(h, progressMessage, n, MAKELPARAM(std::clamp(static_cast<int>(part * 1000), 0, 1000), attempt)); }));
             if (!PostMessageW(h, doneMessage, n, reinterpret_cast<LPARAM>(result))) delete result;
         });
@@ -375,6 +480,26 @@ private:
         o.nMaxFile = static_cast<DWORD>(std::size(path));
         o.Flags = OFN_FILEMUSTEXIST | OFN_HIDEREADONLY | OFN_NOCHANGEDIR | OFN_EXPLORER;
         if (GetOpenFileNameW(&o)) load(path);
+    }
+
+    void custom() {
+        CustomLimitDialog data{view.turkish, view.dark, view.customLimit};
+        const INT_PTR result = DialogBoxParamW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(IDD_CUSTOM_LIMIT), window, customLimitDialog, reinterpret_cast<LPARAM>(&data));
+        if (result == -1) {
+            MessageBoxW(window, view.turkish ? L"Özel boyut penceresi açılamadı." : L"The custom size dialog could not be opened.", L"clipvise", MB_ICONERROR);
+            return;
+        }
+        if (result != IDOK) return;
+        const uint64_t bytes = static_cast<uint64_t>(data.entered * MB);
+        if (bytes == view.customLimit && view.customSelected) return;
+        if ((bytes != view.customLimit && remember64(L"customLimit", bytes) != ERROR_SUCCESS) || remember(L"limit", 0) != ERROR_SUCCESS) {
+            MessageBoxW(window, view.turkish ? L"Özel sınır kaydedilemedi." : L"The custom limit could not be saved.", L"clipvise", MB_ICONERROR);
+            return;
+        }
+        view.customLimit = bytes;
+        view.customSelected = true;
+        if (!view.clip.path.empty() && view.state != View::State::Opening && view.state != View::State::Empty) { work(); return; }
+        refresh();
     }
 
     // The file itself, as if it had been copied in Explorer
@@ -414,12 +539,14 @@ private:
 
     void press(int id) {
         if (id >= LimitFirst && id < static_cast<int>(std::size(limits))) {
-            if (view.mb == limits[id].mb) return;
+            if (!view.customSelected && view.mb == limits[id].mb) return;
+            view.customSelected = false;
             view.mb = limits[id].mb;
             remember(L"limit", view.mb);
             // A video that is already here is done again for the new limit
             if (!view.clip.path.empty() && view.state != View::State::Opening && view.state != View::State::Empty) { work(); return; }
         }
+        if (id == Custom) { custom(); return; }
         if (id == Choose) { choose(); return; }
         if (id == Copy) view.copied = copy();
         if (id == Show) {
