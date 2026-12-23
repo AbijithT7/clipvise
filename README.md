@@ -14,6 +14,13 @@
 
 Windows may warn about it, because the file is not signed. It is built by GitHub from this code, and `SHA256SUMS` lets you check it.
 
+With [Scoop](https://scoop.sh):
+
+```
+scoop bucket add z00 https://github.com/z00mggwp/scoop-bucket
+scoop install z00/clipvise
+```
+
 ## Without the window
 
 ```
