@@ -1,3 +1,5 @@
+> **Note:** This project is no longer actively developed. The code and releases stay available.
+
 # clipvise
 
 **"Your files are too powerful."** Drop the video into the vise, and it comes out just under the limit of Discord, Gmail or GitHub.
